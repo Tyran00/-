@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "737189808094",
+    "project_id": "qwewe-fe315",
+    "storage_bucket": "qwewe-fe315.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:737189808094:android:1ed809a3b2470a0a973f4f",
+        "android_client_info": {
+          "package_name": "com.example.warehouse"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAosUOPhwWyf5IW8uR73aSoggbeqDL1MlY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
