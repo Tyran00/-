@@ -1,6 +1,6 @@
-"""Тестовый сервер учёта товаров на складе: FastAPI + SQLAlchemy (SQLite) + проверка Firebase-токена."""
+"""Сервер учёта товаров на складе: FastAPI + SQLAlchemy (PostgreSQL / SQLite) + проверка Firebase-токена."""
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -8,9 +8,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, create_engine
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
-# ---------- База данных (SQLite для теста; для PostgreSQL поменяйте только URL) ----------
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./warehouse.db")
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
+# ---------- База данных ----------
+raw_db_url = os.getenv("DATABASE_URL", "sqlite:///./warehouse.db").strip()
+if raw_db_url.startswith("postgres://"):
+    DATABASE_URL = raw_db_url.replace("postgres://", "postgresql://", 1)
+else:
+    DATABASE_URL = raw_db_url
+
+connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False)
 Base = declarative_base()
 
@@ -31,7 +37,7 @@ class Movement(Base):
     type = Column(String, nullable=False)  # "in" / "out"
     quantity = Column(Integer, nullable=False)
     user_id = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 Base.metadata.create_all(engine)
@@ -46,8 +52,6 @@ def get_db():
 
 
 # ---------- Авторизация через Firebase ----------
-# Если задана переменная FIREBASE_CRED (путь к serviceAccountKey.json), токены проверяются.
-# Если нет, сервер работает в режиме разработки без авторизации.
 FIREBASE_CRED = os.getenv("FIREBASE_CRED")
 if FIREBASE_CRED:
     import firebase_admin
@@ -98,9 +102,10 @@ def list_products(db: Session = Depends(get_db), user: str = Depends(current_use
 
 @app.post("/products", response_model=ProductOut, status_code=201)
 def create_product(data: ProductIn, db: Session = Depends(get_db), user: str = Depends(current_user)):
-    if data.barcode and db.query(Product).filter_by(barcode=data.barcode).first():
+    clean_barcode = data.barcode.strip() if data.barcode and data.barcode.strip() else None
+    if clean_barcode and db.query(Product).filter_by(barcode=clean_barcode).first():
         raise HTTPException(409, "Товар с таким штрихкодом уже есть")
-    product = Product(name=data.name, barcode=data.barcode or None, quantity=data.quantity)
+    product = Product(name=data.name.strip(), barcode=clean_barcode, quantity=data.quantity)
     db.add(product)
     db.flush()
     if data.quantity > 0:
