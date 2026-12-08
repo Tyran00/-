@@ -1,14 +1,23 @@
 package com.example.warehouse;
 
+import android.graphics.Color;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -23,9 +32,12 @@ import retrofit2.Response;
 
 public class MainActivity extends AppCompatActivity {
 
-    private final List<Product> products = new ArrayList<>();
-    private ArrayAdapter<Product> adapter;
+    private final List<Product> allProducts = new ArrayList<>();
+    private final List<Product> visibleProducts = new ArrayList<>();
+    private ProductAdapter adapter;
     private ApiService api;
+    private TextView summaryText;
+    private EditText searchInput;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -33,18 +45,37 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         api = ApiClient.get();
-        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, products);
+        summaryText = findViewById(R.id.summaryText);
+        searchInput = findViewById(R.id.searchInput);
 
+        adapter = new ProductAdapter(visibleProducts);
         ListView listView = findViewById(R.id.listView);
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener((parent, view, position, id) -> showMovementDialog(products.get(position)));
+        listView.setOnItemClickListener((parent, view, position, id) ->
+                showMovementDialog(visibleProducts.get(position)));
         listView.setOnItemLongClickListener((parent, view, position, id) -> {
-            confirmDelete(products.get(position));
+            confirmDelete(visibleProducts.get(position));
             return true;
+        });
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                applyFilter(s.toString());
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) { }
         });
 
         Button addButton = findViewById(R.id.addButton);
         addButton.setOnClickListener(v -> showAddDialog());
+
+        Button refreshButton = findViewById(R.id.refreshButton);
+        refreshButton.setOnClickListener(v -> loadProducts());
 
         signInThenLoad();
     }
@@ -66,38 +97,66 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadProducts() {
+        summaryText.setText("Загрузка товаров...");
         api.getProducts().enqueue(new Callback<List<Product>>() {
             @Override
             public void onResponse(Call<List<Product>> call, Response<List<Product>> response) {
                 if (response.isSuccessful() && response.body() != null) {
-                    products.clear();
-                    products.addAll(response.body());
-                    adapter.notifyDataSetChanged();
+                    allProducts.clear();
+                    allProducts.addAll(response.body());
+                    String query = searchInput.getText() != null ? searchInput.getText().toString() : "";
+                    applyFilter(query);
                 } else {
+                    summaryText.setText("Ошибка сервера: " + response.code());
                     toast("Ошибка сервера: " + response.code());
                 }
             }
 
             @Override
             public void onFailure(Call<List<Product>> call, Throwable t) {
+                summaryText.setText("Нет связи с сервером");
                 toast("Нет связи с сервером: " + t.getMessage());
             }
         });
+    }
+
+    private void applyFilter(String query) {
+        String q = query == null ? "" : query.trim().toLowerCase();
+        visibleProducts.clear();
+        int totalUnits = 0;
+
+        for (Product p : allProducts) {
+            totalUnits += p.quantity;
+            boolean matchesName = p.name != null && p.name.toLowerCase().contains(q);
+            boolean matchesBarcode = p.barcode != null && p.barcode.toLowerCase().contains(q);
+            if (q.isEmpty() || matchesName || matchesBarcode) {
+                visibleProducts.add(p);
+            }
+        }
+
+        adapter.notifyDataSetChanged();
+        summaryText.setText("Позиций: " + visibleProducts.size() + " из " + allProducts.size()
+                + " • Всего на складе: " + totalUnits + " шт.");
     }
 
     /** Диалог добавления нового товара. */
     private void showAddDialog() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(48, 16, 48, 0);
+        layout.setPadding(48, 24, 48, 8);
 
         EditText name = new EditText(this);
-        name.setHint("Название");
+        name.setHint("Название товара");
+        name.setSingleLine(true);
+
         EditText barcode = new EditText(this);
-        barcode.setHint("Штрихкод (необязательно)");
+        barcode.setHint("Штрихкод / артикул (необязательно)");
+        barcode.setSingleLine(true);
+
         EditText qty = new EditText(this);
         qty.setHint("Начальное количество");
         qty.setInputType(InputType.TYPE_CLASS_NUMBER);
+
         layout.addView(name);
         layout.addView(barcode);
         layout.addView(qty);
@@ -121,15 +180,27 @@ public class MainActivity extends AppCompatActivity {
 
     /** Диалог прихода/расхода для выбранного товара. */
     private void showMovementDialog(Product product) {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(48, 24, 48, 8);
+
+        TextView info = new TextView(this);
+        info.setText("Текущий остаток: " + product.quantity + " шт.");
+        info.setTextSize(15f);
+        info.setPadding(0, 0, 0, 16);
+
         EditText qty = new EditText(this);
-        qty.setHint("Количество");
+        qty.setHint("Введите количество");
         qty.setInputType(InputType.TYPE_CLASS_NUMBER);
 
+        layout.addView(info);
+        layout.addView(qty);
+
         new AlertDialog.Builder(this)
-                .setTitle(product.name + " (на складе: " + product.quantity + ")")
-                .setView(qty)
-                .setPositiveButton("Приход", (d, w) -> sendMovement(product, "in", qty))
-                .setNegativeButton("Расход", (d, w) -> sendMovement(product, "out", qty))
+                .setTitle(product.name)
+                .setView(layout)
+                .setPositiveButton("Приход (+)", (d, w) -> sendMovement(product, "in", qty))
+                .setNegativeButton("Расход (-)", (d, w) -> sendMovement(product, "out", qty))
                 .setNeutralButton("Отмена", null)
                 .show();
     }
@@ -145,7 +216,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void confirmDelete(Product product) {
         new AlertDialog.Builder(this)
-                .setTitle("Удалить «" + product.name + "»?")
+                .setTitle("Удалить товар?")
+                .setMessage("«" + product.name + "» будет удалён со склада.")
                 .setPositiveButton("Удалить", (d, w) -> api.deleteProduct(product.id).enqueue(new Callback<Void>() {
                     @Override
                     public void onResponse(Call<Void> call, Response<Void> response) {
@@ -180,19 +252,3 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onFailure(Call<Product> call, Throwable t) {
                 toast("Нет связи с сервером");
-            }
-        };
-    }
-
-    private int parseInt(String s) {
-        try {
-            return Integer.parseInt(s.trim());
-        } catch (NumberFormatException e) {
-            return 0;
-        }
-    }
-
-    private void toast(String text) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
-    }
-}
