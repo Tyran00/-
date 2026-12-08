@@ -15,6 +15,10 @@ public class ApiClient {
         apiService = null;
     }
 
+    public static ApiService get() {
+        return getApiService();
+    }
+
     public static ApiService getApiService() {
         if (apiService == null) {
             OkHttpClient client = new OkHttpClient.Builder()
