@@ -252,3 +252,62 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onFailure(Call<Product> call, Throwable t) {
                 toast("Нет связи с сервером");
+            }
+        };
+    }
+
+    private int parseInt(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+
+    private class ProductAdapter extends ArrayAdapter<Product> {
+
+        ProductAdapter(List<Product> items) {
+            super(MainActivity.this, 0, items);
+        }
+
+        @NonNull
+        @Override
+        public View getView(int position, @Nullable View convertView, @NonNull ViewGroup parent) {
+            View itemView = convertView;
+            if (itemView == null) {
+                itemView = LayoutInflater.from(getContext()).inflate(R.layout.item_product, parent, false);
+            }
+
+            Product product = getItem(position);
+            TextView titleView = itemView.findViewById(R.id.productName);
+            TextView barcodeView = itemView.findViewById(R.id.productBarcode);
+            TextView qtyView = itemView.findViewById(R.id.productQuantity);
+
+            if (product != null) {
+                titleView.setText(product.name != null ? product.name : "Без названия");
+
+                if (product.barcode != null && !product.barcode.trim().isEmpty()) {
+                    barcodeView.setVisibility(View.VISIBLE);
+                    barcodeView.setText("Штрихкод: " + product.barcode);
+                } else {
+                    barcodeView.setVisibility(View.GONE);
+                }
+
+                qtyView.setText(product.quantity + " шт.");
+                if (product.quantity <= 0) {
+                    qtyView.setTextColor(Color.parseColor("#B91C1C"));
+                    qtyView.setBackgroundColor(Color.parseColor("#FEE2E2"));
+                } else {
+                    qtyView.setTextColor(Color.parseColor("#14532D"));
+                    qtyView.setBackgroundColor(Color.parseColor("#DCFCE7"));
+                }
+            }
+
+            return itemView;
+        }
+    }
+}
