@@ -10,6 +10,9 @@ import retrofit2.http.POST;
 import retrofit2.http.Path;
 
 public interface ApiService {
+    @GET("auth/me")
+    Call<UserProfile> getMe();
+
     @GET("products")
     Call<List<Product>> getProducts();
 
