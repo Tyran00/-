@@ -1,5 +1,7 @@
 package com.example.warehouse;
 
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.Editable;
@@ -21,8 +23,6 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.google.firebase.auth.FirebaseAuth;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,25 +38,46 @@ public class MainActivity extends AppCompatActivity {
     private ApiService api;
     private TextView summaryText;
     private EditText searchInput;
+    private Button addButton;
+    private String userRole = "client";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        SharedPreferences prefs = getSharedPreferences(LoginActivity.PREFS_NAME, MODE_PRIVATE);
+        userRole = getIntent().getStringExtra(LoginActivity.KEY_ROLE);
+        if (userRole == null || userRole.isEmpty()) {
+            userRole = prefs.getString(LoginActivity.KEY_ROLE, "client");
+        }
+
+        if (ApiClient.get() == null) {
+            startActivity(new Intent(this, LoginActivity.class));
+            finish();
+            return;
+        }
+
         api = ApiClient.get();
         summaryText = findViewById(R.id.summaryText);
         searchInput = findViewById(R.id.searchInput);
+        addButton = findViewById(R.id.addButton);
+
+        boolean canManageStock = "admin".equals(userRole) || "packer".equals(userRole);
+        addButton.setVisibility(canManageStock ? View.VISIBLE : View.GONE);
 
         adapter = new ProductAdapter(visibleProducts);
         ListView listView = findViewById(R.id.listView);
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener((parent, view, position, id) ->
-                showMovementDialog(visibleProducts.get(position)));
-        listView.setOnItemLongClickListener((parent, view, position, id) -> {
-            confirmDelete(visibleProducts.get(position));
-            return true;
-        });
+
+        if (canManageStock) {
+            listView.setOnItemClickListener((parent, view, position, id) ->
+                    showMovementDialog(visibleProducts.get(position)));
+            listView.setOnItemLongClickListener((parent, view, position, id) -> {
+                confirmDelete(visibleProducts.get(position));
+                return true;
+            });
+        }
 
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override
@@ -71,33 +92,16 @@ public class MainActivity extends AppCompatActivity {
             public void afterTextChanged(Editable s) { }
         });
 
-        Button addButton = findViewById(R.id.addButton);
         addButton.setOnClickListener(v -> showAddDialog());
 
         Button refreshButton = findViewById(R.id.refreshButton);
         refreshButton.setOnClickListener(v -> loadProducts());
 
-        signInThenLoad();
-    }
-
-    /** Анонимный вход в Firebase, чтобы получить токен для сервера. */
-    private void signInThenLoad() {
-        FirebaseAuth auth = FirebaseAuth.getInstance();
-        if (auth.getCurrentUser() != null) {
-            loadProducts();
-            return;
-        }
-        auth.signInAnonymously().addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
-                loadProducts();
-            } else {
-                toast("Не удалось войти в Firebase");
-            }
-        });
+        loadProducts();
     }
 
     private void loadProducts() {
-        summaryText.setText("Загрузка товаров...");
+        summaryText.setText("Загрузка товаров... (роль: " + userRole + ")");
         api.getProducts().enqueue(new Callback<List<Product>>() {
             @Override
             public void onResponse(Call<List<Product>> call, Response<List<Product>> response) {
@@ -135,11 +139,10 @@ public class MainActivity extends AppCompatActivity {
         }
 
         adapter.notifyDataSetChanged();
-        summaryText.setText("Позиций: " + visibleProducts.size() + " из " + allProducts.size()
-                + " • Всего на складе: " + totalUnits + " шт.");
+        summaryText.setText("Роль: " + userRole + " • Позиций: " + visibleProducts.size()
+                + " из " + allProducts.size() + " • На складе: " + totalUnits + " шт.");
     }
 
-    /** Диалог добавления нового товара. */
     private void showAddDialog() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -178,7 +181,6 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    /** Диалог прихода/расхода для выбранного товара. */
     private void showMovementDialog(Product product) {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -233,7 +235,6 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    /** После успешного изменения перезагружаем список; ошибки показываем тостом. */
     private Callback<Product> reloadCallback() {
         return new Callback<Product>() {
             @Override
@@ -242,6 +243,8 @@ public class MainActivity extends AppCompatActivity {
                     loadProducts();
                 } else if (response.code() == 400) {
                     toast("Недостаточно товара на складе");
+                } else if (response.code() == 403) {
+                    toast("Недостаточно прав для действия");
                 } else if (response.code() == 409) {
                     toast("Товар с таким штрихкодом уже есть");
                 } else {
