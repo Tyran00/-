@@ -1,3 +1,4 @@
+import json
 import os
 from typing import Optional
 
@@ -18,7 +19,9 @@ if FIREBASE_CRED:
     from firebase_admin import auth as fb_auth, credentials
 
     if not firebase_admin._apps:
-        firebase_admin.initialize_app(credentials.Certificate(FIREBASE_CRED))
+        raw_cred = FIREBASE_CRED.strip()
+        cert_input = json.loads(raw_cred) if raw_cred.startswith("{") else raw_cred
+        firebase_admin.initialize_app(credentials.Certificate(cert_input))
 
 
 def _verify_token(authorization: Optional[str]) -> dict:
